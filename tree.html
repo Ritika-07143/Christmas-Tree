@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas Tree Build</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  canvas{height:100vh;max-width:100vw;aspect-ratio:9/16;object-fit:contain;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d');
+const W = 1080, H = 1920, CX = 540, TOP = 420, BASE = 1500;
+let seed = 7;
+const rnd = (a = 0, b = 1) => a + (seed = seed * 16807 % 2147483647) / 2147483647 * (b - a);
+const half = y => 30 + 390 * Math.pow((y - TOP) / (BASE - TOP), 0.95);
+const cl = v => Math.max(0, Math.min(1, v));
+function line(g, x1, y1, x2, y2, color, w) {
+  g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+}
+function dot(px, py, r, color) { x.fillStyle = color; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+function glow(px, py, r, rgb, a) {
+  const g = x.createRadialGradient(px, py, 0, px, py, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2);
+}
+
+// Leafy branch pictures, drawn once: [shade][variant]. Each points right from (20,100).
+const leaves = [10, 17, 24, 31].map(light => [0, 1, 2].map(() => {
+  const cv = document.createElement('canvas'); cv.width = 340; cv.height = 200;
+  const g = cv.getContext('2d');
+  line(g, 20, 100, 290, 108, '#3b2414', 5);
+  for (let i = 0; i < 260; i++) {
+    const p = rnd(), px = 20 + p * 280, py = 100 + p * 8 + rnd(-14, 14) * (1.3 - p);
+    const an = rnd(-1.4, 1.4), len = rnd(18, 44);
+    line(g, px, py, px + Math.cos(an) * len, py + Math.sin(an) * len + 6,
+         `hsl(${rnd(135, 160)},${rnd(45, 65)}%,${light + rnd(-7, 8)}%)`, rnd(2, 3.5));
+  }
+  return cv;
+}));
+
+// Every part has an angle (a), distance from the trunk (r), height (y) and appear time (at)
+const parts = [];
+const rows = 26;
+for (let r = 0; r < rows; r++) {
+  const y = BASE - r * (BASE - TOP - 40) / (rows - 1);
+  for (let k = 0; k < 9; k++)
+    parts.push({type: 'branch', a: k * 0.698 + r * 0.31, r: half(y) * rnd(0.88, 1.08),
+                y: y - 50 + rnd(-12, 12), at: 2 + r * 0.22 + k * 0.022, v: k % 3});
+}
+for (let i = 0; i < 420; i++) {                    // spiral garland
+  const p = i / 420, y = BASE - 40 - p * 950;
+  parts.push({type: 'gold', a: p * 31, r: half(y) * 0.98, y, at: 8 + p * 2.6, size: rnd(4, 7)});
+}
+const colors = ['#d81f2a', '#f2b632', '#2767c9', '#c9ced6', '#9c1f5c'];
+for (let i = 0; i < 48; i++) {
+  const y = BASE - 20 - (i / 48) * 960 + rnd(-25, 25);
+  parts.push({type: 'ball', a: i * 2.4, r: half(y) * 0.97, y, at: 10.8 + i * 0.055, size: rnd(18, 27), col: colors[i % 5]});
+}
+for (let i = 0; i < 120; i++) {
+  const y = rnd(TOP + 60, BASE);
+  parts.push({type: 'light', a: rnd(0, 7), r: half(y) * rnd(0.85, 1.02), y, at: 13 + i * 0.015,
+              rgb: ['255,214,120', '255,110,90', '130,200,255'][i % 3]});
+}
+const snow = Array.from({length: 220}, () => ({x: rnd(0, W), y: rnd(0, H), r: rnd(1.5, 5), v: rnd(40, 130)}));
+
+function drawPart(p, s) {
+  const g = cl((s - p.at) / 0.5); if (!g) return;
+  const front = (p.z + 1) / 2;                       // 0 = back, 1 = front
+  const px = CX + Math.cos(p.ang) * p.r, py = p.y + p.z * p.r * 0.13;
+  if (p.type === 'branch') {
+    const img = leaves[Math.min(3, Math.floor(front * 4))][p.v];
+    const dx = (px - CX) * g, dy = (60 + p.z * p.r * 0.13) * g;
+    const len = Math.max(Math.hypot(dx, dy), p.r * 0.34 * g);
+    x.save(); x.translate(CX, p.y - 10); x.rotate(Math.atan2(dy, dx));
+    x.scale(len / 270, (0.55 + 0.45 * g) * (0.75 + p.r / 1100));
+    x.drawImage(img, -20, -100); x.restore();
+  } else if (p.type === 'gold') {
+    dot(px, py, p.size * g, `hsl(45,90%,${35 + front * 40}%)`);
+  } else if (p.type === 'ball') {
+    const r = p.size * g * (0.8 + front * 0.3);
+    const gr = x.createRadialGradient(px - r*.35, py - r*.35, 1, px, py, r);
+    gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, p.col); gr.addColorStop(1, '#1a0508');
+    dot(px, py, r, gr);
+    x.fillStyle = '#d9b45a'; x.fillRect(px - 5, py - r - 6, 10, 8);
+  } else {
+    glow(px, py, 26, p.rgb, g * (0.7 + 0.3 * Math.sin(s * 4 + p.a * 5)));
+    dot(px, py, 3.5, '#fffaf0');
+  }
+}
+
+function gifts(s) {
+  [[250,1530,170,130,'#b51f2e','#f2d27a'], [660,1545,200,115,'#1f5c8c','#e8eef5'],
+   [430,1580,150,100,'#e8e0d0','#b51f2e']].forEach(([px,py,w,h,a,b], i) => {
+    if (s < 15 + i * 0.3) return;
+    x.fillStyle = a; x.fillRect(px, py, w, h);
+    x.fillStyle = b; x.fillRect(px + w/2 - 12, py, 24, h); x.fillRect(px, py, w, 18);
+    x.lineWidth = 10; x.strokeStyle = b;
+    for (const d of [-1, 1]) { x.beginPath(); x.ellipse(px + w/2 + d*24, py - 12, 26, 13, d*.4, 0, 7); x.stroke(); }
+  });
+}
+
+let start = performance.now();
+c.onclick = () => start = performance.now();
+
+function frame(now) {
+  const s = (now - start) / 1000, spin = s * 0.8;   // change 0.8 to spin faster or slower
+  const sky = x.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#03060f'); sky.addColorStop(0.8, '#14284a'); sky.addColorStop(1, '#22385c');
+  x.fillStyle = sky; x.fillRect(0, 0, W, H);
+  glow(CX, 950, 700, '255,180,90', cl((s - 17) / 2) * 0.22);
+
+  x.fillStyle = '#c9d8ee';
+  x.beginPath(); x.moveTo(0, 1650); x.quadraticCurveTo(CX, 1560, W, 1660);
+  x.lineTo(W, H); x.lineTo(0, H); x.fill();
+
+  parts.forEach(p => { p.ang = p.a + spin; p.z = Math.sin(p.ang); });
+  parts.sort((m, n) => m.z - n.z);                  // back parts first
+  parts.filter(p => p.z < 0).forEach(p => drawPart(p, s));
+  const grow = cl((s - 0.5) / 1.5);                 // trunk sits between back and front
+  x.fillStyle = '#3b2414'; x.beginPath();
+  x.moveTo(CX - 34, 1610); x.lineTo(CX - 6, 1610 - 1150 * grow);
+  x.lineTo(CX + 6, 1610 - 1150 * grow); x.lineTo(CX + 34, 1610); x.fill();
+  parts.filter(p => p.z >= 0).forEach(p => drawPart(p, s));
+  gifts(s);
+
+  if (s > 16) {                                      // spinning star drops in
+    const p = cl((s - 16) / 1.2), y = -80 + (TOP - 30 + 80) * (1 - Math.pow(1 - p, 3));
+    glow(CX, y, 160 + Math.sin(s * 3) * 15, '255,220,130', 0.8);
+    const sq = Math.max(0.15, Math.abs(Math.cos(spin * 1.5)));
+    x.fillStyle = '#ffe9a0'; x.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI/2 + i * Math.PI/5, r = i % 2 ? 27 : 66;
+      x.lineTo(CX + Math.cos(a) * r * sq, y + Math.sin(a) * r);
+    }
+    x.fill();
+  }
+  snow.forEach(f => dot(f.x + Math.sin(s + f.y) * 18, (f.y + s * f.v) % H, f.r, 'rgba(255,255,255,.8)'));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
